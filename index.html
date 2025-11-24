@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>하노이한국국제학교 매점</title>
+  <style>
+    :root { --accent: #004aad; --ok: #28a745; --danger: #e03e2d; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Segoe UI", Roboto, Arial; background:#fafafa; color:#222; }
+    header { background: var(--accent); color: #fff; padding:14px 12px; text-align:center; font-weight:700; font-size:18px; }
+    main { padding:12px; max-width:720px; margin:0 auto; }
+    .hint { color:#555; margin:10px 0 14px 0; font-size:14px; text-align:center; }
+    /* product grid: 2 columns (mobile) showing about 6 items per screen by height */
+    .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+    .product { background:#fff; border-radius:10px; overflow:hidden; box-shadow:0 2px 6px rgba(0,0,0,0.06); display:flex; flex-direction:column; align-items:stretch; cursor:pointer; }
+    .product img { width:100%; height:140px; object-fit:cover; display:block; background:#eee; }
+    .pmeta { padding:10px; display:flex; flex-direction:column; gap:6px; align-items:center; }
+    .pname { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%; text-align:center; }
+    .pprice { color:#0a7a0a; font-weight:700; }
+    footer { text-align:center; padding:12px 8px; color:#777; font-size:13px; }
+    /* modals */
+    .modal-back { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:1200; align-items:center; justify-content:center; padding:16px; }
+    .modal { width:100%; max-width:420px; background:#fff; border-radius:12px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,0.25); }
+    .modal h3 { margin:0 0 10px 0; font-size:18px; }
+    .modal .body { color:#444; font-size:15px; margin-bottom:12px; }
+    .controls { display:flex; gap:10px; justify-content:flex-end; }
+    .btn { border:0; padding:10px 14px; border-radius:8px; font-weight:700; cursor:pointer; font-size:14px; }
+    .btn.prim { background:var(--accent); color:#fff; }
+    .btn.ghost { background:#f0f0f3; color:#222; border:1px solid #e6e6e9; }
+    .map-wrap { width:100%; height:320px; border-radius:8px; background:linear-gradient(180deg,#f6fbff,#ffffff); padding:10px; position:relative; box-shadow:inset 0 1px 0 rgba(255,255,255,0.6); }
+    .classroom { position:absolute; padding:6px 8px; border-radius:8px; background:#fff; border:1px solid #ddd; cursor:pointer; font-size:13px; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+    .classroom.chosen { border-color: var(--accent); box-shadow:0 6px 18px rgba(0,74,173,0.12); }
+    @media(min-width:700px){ .grid { grid-template-columns:repeat(3,1fr); } .product img { height:160px; } }
+  </style>
+</head>
+<body>
+  <header>하노이한국국제학교 매점</header>
+  <main>
+    <p class="hint">상품을 눌러 선택하세요 — 한 화면에 같은 크기로 6개씩 보이도록 설계되었습니다.</p>
+    <section id="productGrid" class="grid" aria-label="상품 목록"></section>
+  </main>
+
+  <!-- Product confirmation modal -->
+  <div id="productModalBack" class="modal-back" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal" id="productModal">
+      <h3>이 제품을 구매하시겠습니까?</h3>
+      <div class="body" id="pmBody"></div>
+      <div class="controls">
+        <button class="btn ghost" id="pmNo">아니요</button>
+        <button class="btn prim" id="pmYes">예</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map modal -->
+  <div id="mapModalBack" class="modal-back" aria-hidden="true">
+    <div class="modal">
+      <h3>배달할 교실을 선택하세요</h3>
+      <p class="body">지도에서 원하는 교실 이름을 눌러주세요.</p>
+      <div class="map-wrap" id="mapWrap"></div>
+      <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+        <button class="btn ghost" id="mapNo">아니요</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delivery confirm modal -->
+  <div id="deliverModalBack" class="modal-back" aria-hidden="true">
+    <div class="modal">
+      <h3>이 지점으로 배달시키겠습니까?</h3>
+      <div class="body" id="dmBody"></div>
+      <div class="controls">
+        <button class="btn ghost" id="dmNo">아니요</button>
+        <button class="btn prim" id="dmYes">예</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final modal -->
+  <div id="finalModalBack" class="modal-back" aria-hidden="true">
+    <div class="modal">
+      <h3>주문이 완료되었습니다</h3>
+      <div class="body" id="finalBody"></div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button class="btn prim" id="finalOk">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>데모용 — 실제 결제/배달 연동은 포함되어 있지 않습니다.</footer>
+
+  <script>
+    // 상품 데이터 (VND 단위, 실제 사진 링크 사용)
+    const products = [
+      {id:1, name:"라면", price:"30,000₫", img:"https://images.unsplash.com/photo-1604908811969-06d29f3a58e0?auto=format&fit=crop&w=800&q=60"},
+      {id:2, name:"김밥", price:"25,000₫", img:"https://images.unsplash.com/photo-1617196035058-2b8f3c7e5c85?auto=format&fit=crop&w=800&q=60"},
+      {id:3, name:"떡볶이", price:"35,000₫", img:"https://images.unsplash.com/photo-1594007654729-407eedc4be3a?auto=format&fit=crop&w=800&q=60"},
+      {id:4, name:"콜라", price:"15,000₫", img:"https://images.unsplash.com/photo-1613470209578-7f6b8e8b91c6?auto=format&fit=crop&w=800&q=60"},
+      {id:5, name:"사이다", price:"15,000₫", img:"https://images.unsplash.com/photo-1625842420264-b7b4a3b9a8c7?auto=format&fit=crop&w=800&q=60"},
+      {id:6, name:"치킨", price:"50,000₫", img:"https://images.unsplash.com/photo-1606755962773-0e3c04b7f8f5?auto=format&fit=crop&w=800&q=60"},
+      {id:7, name:"샌드위치", price:"40,000₫", img:"https://images.unsplash.com/photo-1603048309223-86a78f2c6b9c?auto=format&fit=crop&w=800&q=60"},
+      {id:8, name:"쿠키", price:"10,000₫", img:"https://images.unsplash.com/photo-1600891964093-55f7a4c4e3aa?auto=format&fit=crop&w=800&q=60"},
+      {id:9, name:"핫도그", price:"20,000₫", img:"https://images.unsplash.com/photo-1594007654729-407eedc4be3a?auto=format&fit=crop&w=800&q=60"}
+    ];
+
+    // 교실(지도에 표시할 위치: left/top 비율(%))
+    const classrooms = [
+      {id:"1-A", name:"1-A", left:12, top:18},
+      {id:"1-B", name:"1-B", left:38, top:18},
+      {id:"2-A", name:"2-A", left:64, top:18},
+      {id:"2-B", name:"2-B", left:12, top:48},
+      {id:"3-A", name:"3-A", left:38, top:48},
+      {id:"4-A", name:"4-A", left:64, top:48},
+      {id:"사무실", name:"사무실", left:22, top:78},
+      {id:"도서관", name:"도서관", left:52, top:78}
+    ];
+
+    // references to DOM
+    const productGrid = document.getElementById('productGrid');
+    const pmBack = document.getElementById('productModalBack');
+    const pmBody = document.getElementById('pmBody');
+    const pmYes = document.getElementById('pmYes');
+    const pmNo = document.getElementById('pmNo');
+
+    const mapBack = document.getElementById('mapModalBack');
+    const mapWrap = document.getElementById('mapWrap');
+    const mapNo = document.getElementById('mapNo');
+
+    const dmBack = document.getElementById('deliverModalBack');
+    const dmBody = document.getElementById('dmBody');
+    const dmYes = document.getElementById('dmYes');
+    const dmNo = document.getElementById('dmNo');
+
+    const finalBack = document.getElementById('finalModalBack');
+    const finalBody = document.getElementById('finalBody');
+    const finalOk = document.getElementById('finalOk');
+
+    let selectedProduct = null;
+    let selectedRoom = null;
+
+    // render products to grid (2 columns)
+    function renderProducts(){
+      productGrid.innerHTML = '';
+      products.forEach(p => {
+        const el = document.createElement('article');
+        el.className = 'product';
+        el.innerHTML = `
+          <img src="${p.img}" alt="${p.name}" loading="lazy" />
+          <div class="pmeta">
+            <div class="pname">${p.name}</div>
+            <div class="pprice">${p.price}</div>
+          </div>
+        `;
+        el.addEventListener('click', () => {
+          selectedProduct = p;
+          pmBody.innerHTML = `<div style="display:flex;gap:10px;align-items:center"><img src="${p.img}" style="width:84px;height:62px;object-fit:cover;border-radius:6px"/><div style="text-align:left"><strong>${p.name}</strong><div style="color:#0a7a0a;margin-top:6px">${p.price}</div></div></div>`;
+          openModal(pmBack);
+        });
+        productGrid.appendChild(el);
+      });
+    }
+
+    // modal helpers
+    function openModal(backEl){ backEl.style.display = 'flex'; backEl.setAttribute('aria-hidden','false'); }
+    function closeModal(backEl){ backEl.style.display = 'none'; backEl.setAttribute('aria-hidden','true'); }
+
+    // product modal buttons
+    pmNo.addEventListener('click', () => closeModal(pmBack));
+    pmYes.addEventListener('click', () => {
+      closeModal(pmBack);
+      openMapModal();
+    });
+
+    // map
+    function openMapModal(){
+      // clear and create simple floor area
+      mapWrap.innerHTML = '';
+      const floor = document.createElement('div');
+      floor.style.position = 'absolute';
+      floor.style.inset = '8px';
+      floor.style.borderRadius = '8px';
+      floor.style.background = 'linear-gradient(180deg,#fff,#f4fbff)';
+      floor.style.border = '1px dashed rgba(0,0,0,0.04)';
+      mapWrap.appendChild(floor);
+
+      classrooms.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'classroom';
+        btn.textContent = c.name;
+        btn.style.left = c.left + '%';
+        btn.style.top = c.top + '%';
+        btn.style.transform = 'translate(-50%,-50%)';
+        btn.dataset.id = c.id;
+        btn.addEventListener('click', () => selectClassroom(c, btn));
+        mapWrap.appendChild(btn);
+      });
+
+      openModal(mapBack);
+    }
+
+    mapNo.addEventListener('click', () => closeModal(mapBack));
+
+    function selectClassroom(c, btnEl){
+      // visual selection
+      document.querySelectorAll('.classroom').forEach(x => x.classList.remove('chosen'));
+      btnEl.classList.add('chosen');
+      selectedRoom = c;
+      dmBody.innerHTML = `<div style="display:flex;gap:10px;align-items:center"><div><strong>${selectedProduct.name}</strong><div style="color:#555;margin-top:6px">${selectedProduct.price} · 배달 위치: ${selectedRoom.name}</div></div></div>`;
+      openModal(dmBack);
+    }
+
+    // delivery modal buttons
+    dmNo.addEventListener('click', () => closeModal(dmBack));
+    dmYes.addEventListener('click', () => {
+      closeModal(dmBack);
+      // show final
+      showFinal();
+    });
+
+    // final
+    function showFinal(){
+      const est = estimateMinutes();
+      const now = new Date();
+      const eta = new Date(now.getTime() + est*60000);
+      const hh = String(eta.getHours()).padStart(2,'0');
+      const mm = String(eta.getMinutes()).padStart(2,'0');
+      finalBody.innerHTML = `<p style="margin:6px 0;">상품: <strong>${selectedProduct.name}</strong></p>
+                             <p style="margin:6px 0;">배달장소: <strong>${selectedRoom.name}</strong></p>
+                             <p style="margin:6px 0;color:#0a7a0a;font-weight:700;">예상 도착 시간: ${hh}:${mm} (약 ${est}분)</p>`;
+      openModal(finalBack);
+    }
+
+    finalOk.addEventListener('click', () => {
+      closeModal(finalBack);
+      // reset selection (optional)
+      selectedProduct = null;
+      selectedRoom = null;
+      document.querySelectorAll('.classroom').forEach(x => x.classList.remove('chosen'));
+    });
+
+    // estimate minutes simple function
+    function estimateMinutes(){
+      let base = 5 + (selectedProduct.id % 7); // approx 5..11
+      let roomFactor = (selectedRoom.name.length % 5); // 0..4
+      let minutes = base + roomFactor;
+      if(minutes < 5) minutes = 5;
+      if(minutes > 30) minutes = 30;
+      return minutes;
+    }
+
+    // close modals when tapping outside modal content
+    document.querySelectorAll('.modal-back').forEach(back => {
+      back.addEventListener('click', (e) => {
+        if(e.target === back) closeModal(back);
+      });
+    });
+
+    // ESC key closes
+    document.addEventListener('keydown', (e) => {
+      if(e.key === 'Escape') {
+        document.querySelectorAll('.modal-back').forEach(b => closeModal(b));
+      }
+    });
+
+    // initialize
+    renderProducts();
+  </script>
+</body>
+</html>
